@@ -17,7 +17,9 @@ Rule:
     (implemented as: at least 4 of the last 5 days' dominant wind direction
     fell in that arc - this threshold is an assumption, not specified),
     and a day only counts if its max wind stayed under 25 km/h - strong wind
-    from any direction stirs the water up
+    from any direction stirs the water up. Skipped when swell is under 0.5 m:
+    water that calm is diveable whatever the wind has been doing. Between
+    1.0 m and 0.5 m the wind score slides up to full marks as swell drops
   - Less than 30 mm rain in the trailing 7 days
 
 Data source: Open-Meteo marine + weather forecast APIs (free, no key needed).
@@ -37,6 +39,13 @@ LAT, LON = -38.6623, 178.0176
 # A favourable-direction day only counts if its max wind stayed under this.
 # Matches maxKmh in index.html; a judgement call, not calibrated.
 MAX_WIND_KMH = 25
+
+# Swell under CALM_SWELL_M overrides the wind rule: water that calm is diveable
+# whatever the recent wind. Between EASING_SWELL_M and CALM_SWELL_M the wind
+# score slides up to full marks the lower the swell. Matches calmSwellM and
+# easingSwellM in index.html.
+CALM_SWELL_M = 0.5
+EASING_SWELL_M = 1.0
 
 # Today + 3 days ahead, matching FORECAST_DAYS in index.html.
 FORECAST_DAYS = 4
@@ -87,6 +96,9 @@ def swell_threshold(deg):
 def evaluate_day(date, swell_h, swell_dir, wind_window, rain_window):
     favourable_count = sum(1 for w in wind_window if is_favourable_wind_day(w))
     wind_pass = favourable_count >= 4
+    calm = swell_h is not None and swell_h < CALM_SWELL_M
+    if calm:
+        wind_pass = True
 
     rain_total = sum(v for v in rain_window if v is not None)
     rain_pass = rain_total < 30
@@ -102,13 +114,16 @@ def evaluate_day(date, swell_h, swell_dir, wind_window, rain_window):
     # averaged with equal weighting (see README - this weighting is an assumption,
     # not based on research into which factor matters most for this coast).
     wind_score = (favourable_count / 5) * 100
+    if swell_h is not None:
+        ease = max(0.0, min(1.0, (EASING_SWELL_M - swell_h) / (EASING_SWELL_M - CALM_SWELL_M)))
+        wind_score += (100 - wind_score) * ease
     rain_score = max(0.0, min(1.0, 1 - rain_total / 30)) * 100
     overall_score = round((swell_score + wind_score + rain_score) / 3)
 
     return {
         "date": date,
         "swell_pass": swell_pass, "swell_h": swell_h, "swell_dir": swell_dir, "threshold": threshold,
-        "wind_pass": wind_pass, "favourable_count": favourable_count, "wind_window": wind_window,
+        "wind_pass": wind_pass, "calm": calm, "favourable_count": favourable_count, "wind_window": wind_window,
         "rain_pass": rain_pass, "rain_total": rain_total,
         "all_pass": swell_pass and wind_pass and rain_pass,
         "overall_score": overall_score,
@@ -166,7 +181,7 @@ def fetch_conditions():
 def day_label(r, offset):
     d = datetime.date.fromisoformat(r["date"])
     name = "Today" if offset == 0 else "Tomorrow" if offset == 1 else d.strftime("%A")
-    return f"{name} ({d.strftime('%a %-d %b')})"
+    return f"{name} ({d.strftime('%a ') + str(d.day) + d.strftime(' %b')})"
 
 
 def build_day_section(r, offset):
@@ -175,11 +190,15 @@ def build_day_section(r, offset):
         for w in r["wind_window"] if w["dir"] is not None
     )
     tag = "" if offset == 0 else " - forecast"
+    if r["calm"]:
+        wind_line = f"  Wind: not needed, swell under {CALM_SWELL_M} m ({wind_chips})\n"
+    else:
+        wind_line = f"  Wind (5 days to this day): {r['favourable_count']}/5 days NW-N-NE under {MAX_WIND_KMH} km/h ({wind_chips})\n"
     return (
         f"{day_label(r, offset)}{tag}: suitability {r['overall_score']}/100\n"
         f"  Swell: {r['swell_h']:.1f} m from {compass(r['swell_dir'])} "
         f"(needed < {r['threshold']:.2f} m)\n"
-        f"  Wind (5 days to this day): {r['favourable_count']}/5 days NW-N-NE under {MAX_WIND_KMH} km/h ({wind_chips})\n"
+        + wind_line +
         f"  Rain (7 days before): {r['rain_total']:.1f} mm (needed < 30 mm)\n"
     )
 

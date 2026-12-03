@@ -5,7 +5,7 @@ Checks dive/snorkel conditions against a rule using free Open-Meteo data, for
 
 | Location | Rule | Basis |
 |---|---|---|
-| Gisborne / Wainui | Swell 1.2-2.0m (directional), wind (NW-N-NE), rain | Your own calibrated rule |
+| Gisborne / Wainui | Swell 1.2-2.0m (directional), wind (NW-N-NE; eased below 1.0m swell, skipped under 0.5m), rain | Your own calibrated rule |
 | Makorori | Same as Gisborne | Borrowed (not enough local data to calibrate its own) |
 | Goat Island | Swell < 0.6m, wind (SW-centred, not NW-N-NE) | Derived from iNaturalist photo patterns |
 | Poor Knights | Swell < 1.6m, rain < 15mm/7d | Derived from iNaturalist photo patterns |

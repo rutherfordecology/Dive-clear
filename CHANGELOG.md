@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.26
+- Gisborne and Makorori: low swell now eases the wind rule, since flat days were showing NO DIVE only because the recent wind hadn't been NW-N-NE. With swell under 0.5 m the wind rule is skipped and the day can pass on swell and rain alone (the card shows "not needed: swell under 0.5 m"). Between 1.0 m and 0.5 m the wind rule still decides the verdict, but the wind score slides up towards full marks the lower the swell, so the suitability score rises as swell drops. The 0.5 m cutoff is from your own experience; the 1.0 m start of the easing is a judgement call - adjust `calmSwellM` / `easingSwellM` (dashboard) and `CALM_SWELL_M` / `EASING_SWELL_M` (alerts).
+- The 7-day rain rule still applies on low-swell days, since river runoff clouds the water whatever the swell.
+- Uses the daily maximum swell, so a day forecast at exactly 0.5 m (like 3 Dec 2026) doesn't qualify, even if the hourly breakdown shows lower.
+- Fix `dive_check.py` crashing on Windows when building an alert, from a Linux-only date format (`%-d`). The GitHub Actions run on Linux was unaffected.
+
 ## v1.25
 - Fix the daily alert check failing outright on a single bad response from Open-Meteo (it failed on 15 Nov 2026 and sent nothing, then ran fine again on its own). `dive_check.py` now retries each request up to 4 times with increasing waits (30 s, 60 s, 90 s), treats an HTTP error or an Open-Meteo error body as a failure to retry, and logs each failed attempt with the reason so the Actions log shows what went wrong.
 - Fix the version shown at the bottom of the dashboard, which still said v1.23 after v1.24.

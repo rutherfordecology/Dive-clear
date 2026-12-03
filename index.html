@@ -208,7 +208,7 @@
 
 <script src="tides.js"></script>
 <script>
-const APP_VERSION = "1.25";
+const APP_VERSION = "1.26";
 document.getElementById("version").textContent = `v${APP_VERSION}`;
 
 // Each location's rule is either the user's own calibrated rule (Gisborne,
@@ -222,12 +222,13 @@ const LOCATIONS = {
     tide: { place: "Gisborne", port: "Gisborne" },
     rule: {
       swell: { type: "directional", southM: 1.2, northM: 2.0 },
-      wind: { enabled: true, requiredDays: 4, windowDays: 5, maxKmh: 25 },
+      wind: { enabled: true, requiredDays: 4, windowDays: 5, maxKmh: 25, calmSwellM: 0.5, easingSwellM: 1.0 },
       rain: { enabled: true, maxMm: 30, windowDays: 7 },
     },
     ruleText: [
       "Swell threshold scales smoothly from 1.2 m (from due south) to 2.0 m (from due north), based on swell direction.",
       "Wind predominantly NW&rarr;N&rarr;NE for at least 4 of the last 5 days, and not too strong: a day only counts if its maximum wind stays under 25 km/h (~13 kn). Strong wind from any direction stirs the water up.",
+      "Low swell eases the wind rule: below 1.0 m the wind score counts for less the lower the swell, and under 0.5 m the wind rule is skipped entirely, since water that calm is diveable whatever the wind has been doing.",
       "Less than 30 mm of rain in the trailing 7 days.",
     ],
     notes: [
@@ -242,12 +243,13 @@ const LOCATIONS = {
     tide: { place: "Gisborne", port: "Gisborne" },
     rule: {
       swell: { type: "directional", southM: 1.2, northM: 2.0 },
-      wind: { enabled: true, requiredDays: 4, windowDays: 5, maxKmh: 25 },
+      wind: { enabled: true, requiredDays: 4, windowDays: 5, maxKmh: 25, calmSwellM: 0.5, easingSwellM: 1.0 },
       rain: { enabled: true, maxMm: 30, windowDays: 7 },
     },
     ruleText: [
       "Swell threshold scales smoothly from 1.2 m (from due south) to 2.0 m (from due north), based on swell direction.",
       "Wind predominantly NW&rarr;N&rarr;NE for at least 4 of the last 5 days, and not too strong: a day only counts if its maximum wind stays under 25 km/h (~13 kn). Strong wind from any direction stirs the water up.",
+      "Low swell eases the wind rule: below 1.0 m the wind score counts for less the lower the swell, and under 0.5 m the wind rule is skipped entirely, since water that calm is diveable whatever the wind has been doing.",
       "Less than 30 mm of rain in the trailing 7 days.",
     ],
     notes: [
@@ -587,11 +589,22 @@ function evaluateDay(rule, { sH, sDir, windWindow, rainTotal }) {
     allPass = allPass && swellPass;
   }
 
-  let windPass = null, windScore = null, favourableCount = null;
+  let windPass = null, windScore = null, favourableCount = null, calmOverride = false;
   if (rule.wind.enabled) {
     favourableCount = windWindow.filter(w => isFavourableWindDayFor(rule, w)).length;
     windPass = favourableCount >= rule.wind.requiredDays;
     windScore = (favourableCount / rule.wind.windowDays) * 100;
+    // Low swell eases the wind rule (Gisborne/Makorori, from the user's own
+    // experience): from easingSwellM down to calmSwellM the wind score slides
+    // linearly up to 100, and under calmSwellM the wind rule is skipped.
+    if (rule.wind.calmSwellM != null && sH != null) {
+      const ease = clamp01((rule.wind.easingSwellM - sH) / (rule.wind.easingSwellM - rule.wind.calmSwellM));
+      windScore += (100 - windScore) * ease;
+      if (sH < rule.wind.calmSwellM) {
+        windPass = true;
+        calmOverride = true;
+      }
+    }
     scores.push(windScore);
     allPass = allPass && windPass;
   }
@@ -606,7 +619,7 @@ function evaluateDay(rule, { sH, sDir, windWindow, rainTotal }) {
 
   const overallScore = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
 
-  return { threshold, swellPass, swellScore, windPass, windScore, favourableCount, rainPass, rainScore, allPass, overallScore };
+  return { threshold, swellPass, swellScore, windPass, windScore, favourableCount, calmOverride, rainPass, rainScore, allPass, overallScore };
 }
 
 function clamp01(x) {
@@ -804,7 +817,7 @@ function render(results) {
 
     const windBlock = rule.wind.enabled ? `
       <div class="rule"><span class="label">Wind (${rule.wind.windowDays}d)</span>
-        <span class="${r.windPass ? 'pass' : 'fail'}">${r.favourableCount}/${rule.wind.windowDays} days ${windArcLabel(rule)}</span>
+        <span class="${r.windPass ? 'pass' : 'fail'}">${r.calmOverride ? `not needed: swell under ${rule.wind.calmSwellM} m` : `${r.favourableCount}/${rule.wind.windowDays} days ${windArcLabel(rule)}`}</span>
       </div>
       <div class="wind-chips">${r.windWindow.map(w => {
         const ok = isFavourableWindDayFor(rule, w);
